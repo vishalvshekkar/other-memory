@@ -3,6 +3,15 @@
  * handles resize, devicePixelRatio scaling, and delegates to the render engine.
  *
  * Also handles mouse/keyboard interaction for zoom, pan, and event selection.
+ *
+ * Performance architecture:
+ * - All camera updates during interaction use the "fast path": update cameraRef
+ *   directly, schedule a RAF, and debounce React state sync. This avoids the
+ *   React re-render cascade (dispatch → reconciliation → new draw → useEffect → RAF)
+ *   that would otherwise run on every wheel/pointer/momentum frame.
+ * - Volatile props (selectedEventId, hoveredEventId, visibleEventIds,
+ *   contextualEventIds) are stored in refs so the draw callback is not recreated
+ *   when they change. A lightweight effect triggers redraws for those changes.
  */
 
 import { useRef, useEffect, useCallback } from "react";
@@ -38,6 +47,8 @@ interface TimelineCanvasProps {
   interactionDisabled?: boolean;
 }
 
+const EMPTY_SET = new Set<string>();
+
 export function TimelineCanvas({
   camera,
   onCameraChange,
@@ -68,25 +79,30 @@ export function TimelineCanvas({
   const onCameraChangeRef = useRef(onCameraChange);
   onCameraChangeRef.current = onCameraChange;
 
+  // ─── Volatile state refs ───
+  // These change frequently (hover, selection, filters) but should NOT
+  // cause the draw callback to be recreated. draw() reads them from refs.
+  const selectedEventIdRef = useRef(selectedEventId);
+  selectedEventIdRef.current = selectedEventId;
+  const hoveredEventIdRef = useRef(hoveredEventId);
+  hoveredEventIdRef.current = hoveredEventId;
+  const visibleEventIdsRef = useRef(visibleEventIds);
+  visibleEventIdsRef.current = visibleEventIds;
+  const contextualEventIdsRef = useRef(contextualEventIds);
+  contextualEventIdsRef.current = contextualEventIds;
+
   // ─── Cached viewport dimensions ───
-  // Avoids calling getBoundingClientRect() (forces layout reflow) every frame.
-  // Updated only from ResizeObserver and initial mount.
   const viewportRef = useRef({ width: 0, height: 0, dpr: window.devicePixelRatio || 1 });
   const canvasRectRef = useRef({ left: 0, top: 0 });
 
   // ─── Interaction guard ───
-  // When true, fast-path handlers own cameraRef — React renders must not
-  // overwrite it with stale state from the throttled sync echo.
   const interactingRef = useRef(false);
 
-  // Only sync camera from React props when NOT in a fast-path interaction.
   if (!interactingRef.current) {
     cameraRef.current = camera;
   }
 
   // ─── Debounced React state sync ───
-  // Canvas redraws happen immediately via RAF; React state updates are
-  // debounced so the footer/URL/controls sync after interaction settles.
   const syncTimerRef = useRef<number>(0);
   const syncToReact = useCallback(() => {
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
@@ -110,14 +126,9 @@ export function TimelineCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Use cached viewport dimensions — no DOM reads in the hot render path
     const { width, height, dpr } = viewportRef.current;
     if (width === 0 || height === 0) return;
 
-    // Set canvas backing store size for crisp rendering.
-    // Round to integers — canvas.width truncates floats, so without rounding
-    // the comparison would fail every frame when width*dpr is fractional,
-    // causing the canvas to be cleared and the context reset 60+ times/sec.
     const canvasW = Math.round(width * dpr);
     const canvasH = Math.round(height * dpr);
     if (canvas.width !== canvasW || canvas.height !== canvasH) {
@@ -135,32 +146,38 @@ export function TimelineCanvas({
       orientation: "horizontal",
       data,
       minSignificance: getMinSignificance(cameraRef.current.pixels_per_year),
-      visibleEventIds: visibleEventIds ?? new Set(),
-      contextualEventIds: contextualEventIds ?? new Set(),
-      selectedEventId,
-      hoveredEventId,
+      visibleEventIds: visibleEventIdsRef.current ?? EMPTY_SET,
+      contextualEventIds: contextualEventIdsRef.current ?? EMPTY_SET,
+      selectedEventId: selectedEventIdRef.current,
+      hoveredEventId: hoveredEventIdRef.current,
       dpr,
       showCEAxis,
       ceAnchorExpanded,
       ceAnchorEncyclopedia,
       showMediaBands,
       mediaEntries: data.media,
-      // Only axis + CE rows reserve bottom space. Media bands position
-      // themselves above the axis independently — including media here
-      // would push the axis up and create dead space below.
       bottomAreaHeight: 30 + (showCEAxis ? 32 : 0),
     };
 
     renderTimeline(rc);
-  }, [data, selectedEventId, hoveredEventId, visibleEventIds, contextualEventIds, showCEAxis, ceAnchorExpanded, ceAnchorEncyclopedia, showMediaBands]);
+    // draw depends ONLY on truly static props — not on hover/selection/filters
+  }, [data, showCEAxis, ceAnchorExpanded, ceAnchorEncyclopedia, showMediaBands]);
 
   const drawRef = useRef(draw);
   drawRef.current = draw;
 
+  // Trigger redraw on camera or draw-callback changes (programmatic changes)
   useEffect(() => {
     rafRef.current = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafRef.current);
   }, [draw, camera]);
+
+  // Trigger redraw when volatile state changes (hover, selection, filters)
+  // This is a lightweight effect — it only schedules a RAF, doesn't recreate draw
+  useEffect(() => {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => drawRef.current());
+  }, [selectedEventId, hoveredEventId, visibleEventIds, contextualEventIds]);
 
   // ─── Resize Observer + viewport caching ───
 
@@ -169,7 +186,6 @@ export function TimelineCanvas({
     const canvas = canvasRef.current;
     if (!container) return;
 
-    // Read initial dimensions
     if (canvas) {
       const rect = canvas.getBoundingClientRect();
       viewportRef.current = { width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 };
@@ -181,12 +197,10 @@ export function TimelineCanvas({
         const { width, height } = entry.contentRect;
         viewportRef.current = { width, height, dpr: window.devicePixelRatio || 1 };
         onViewportResize(width, height);
-        // Update canvas position for coordinate mapping
         if (canvas) {
           const rect = canvas.getBoundingClientRect();
           canvasRectRef.current = { left: rect.left, top: rect.top };
         }
-        // Schedule a redraw with new dimensions
         cancelAnimationFrame(rafRef.current);
         rafRef.current = requestAnimationFrame(() => drawRef.current());
       }
@@ -230,7 +244,7 @@ export function TimelineCanvas({
     return { x: e.clientX - left, y: e.clientY - top };
   }, []);
 
-  // ─── Wheel → Zoom/Pan (native listener for reliable preventDefault) ───
+  // ─── Wheel → Zoom/Pan ───
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -242,12 +256,10 @@ export function TimelineCanvas({
 
       interactingRef.current = true;
 
-      // Use cached rect — no getBoundingClientRect() per wheel event
       const x = e.clientX - canvasRectRef.current.left;
       const { width } = viewportRef.current;
       const cam = cameraRef.current;
 
-      // Normalize delta for deltaMode (Firefox uses line-based scrolling)
       let deltaY = e.deltaY;
       let deltaX = e.deltaX;
       if (e.deltaMode === 1) { deltaY *= 30; deltaX *= 30; }
@@ -255,7 +267,6 @@ export function TimelineCanvas({
 
       let newCam: typeof cam;
 
-      // Pinch-to-zoom gesture (macOS trackpad reports ctrlKey for pinch)
       if (e.ctrlKey) {
         const factor = Math.pow(2, -deltaY * 0.01);
         newCam = zoomAtPoint(cam, x, factor, width);
@@ -268,7 +279,6 @@ export function TimelineCanvas({
         newCam = zoomAtPoint(cam, x, factor, width);
       }
 
-      // Fast-path: update ref + schedule RAF directly, debounce React sync
       cameraRef.current = newCam;
       cancelAnimationFrame(rafRef.current);
       rafRef.current = requestAnimationFrame(() => drawRef.current());
@@ -313,7 +323,6 @@ export function TimelineCanvas({
         activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
 
-      // ─── Pinch-to-zoom (two pointers active) ───
       if (activePointers.current.size >= 2 && lastPinchDist.current !== null) {
         const pts = [...activePointers.current.values()];
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -333,7 +342,6 @@ export function TimelineCanvas({
         return;
       }
 
-      // ─── Single-pointer drag ───
       const { x, y } = getCanvasCoords(e as unknown as React.MouseEvent);
 
       if (isDragging.current) {
@@ -381,29 +389,33 @@ export function TimelineCanvas({
 
       isDragging.current = false;
 
-      // Flush final camera state to React immediately (bypass debounce)
-      if (syncTimerRef.current) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = 0;
-      }
-      interactingRef.current = false;
-      onCameraChangeRef.current(cameraRef.current);
-
       if (!hasDragged.current) {
+        // Click — flush camera and do hit test
+        if (syncTimerRef.current) {
+          window.clearTimeout(syncTimerRef.current);
+          syncTimerRef.current = 0;
+        }
+        interactingRef.current = false;
+        onCameraChangeRef.current(cameraRef.current);
+
         const { x, y } = getCanvasCoords(e as unknown as React.MouseEvent);
         const eventId = hitTest(x, y);
         onSelectEvent(eventId);
       } else {
+        // Drag ended — start momentum with fast-path (no React re-renders per frame)
+        interactingRef.current = true;
         cancelMomentumRef.current = momentumRef.current.startMomentum(
           (deltaPixels) => {
             const newCam = cameraPan(cameraRef.current, deltaPixels);
             cameraRef.current = newCam;
-            onCameraChangeRef.current(newCam);
+            cancelAnimationFrame(rafRef.current);
+            rafRef.current = requestAnimationFrame(() => drawRef.current());
+            syncToReact();
           },
         );
       }
     },
-    [hitTest, onSelectEvent, getCanvasCoords],
+    [hitTest, onSelectEvent, getCanvasCoords, syncToReact],
   );
 
   const handlePointerCancel = useCallback((e: React.PointerEvent) => {

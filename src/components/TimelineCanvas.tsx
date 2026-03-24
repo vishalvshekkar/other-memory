@@ -258,6 +258,10 @@ export function TimelineCanvas({
   }, []);
 
   // ─── Wheel → Zoom/Pan ───
+  // Two listeners: a PASSIVE one for the fast path (lets the browser's GPU-
+  // accelerated compositor proceed without waiting for JS), and a non-passive
+  // one that ONLY fires preventDefault for Ctrl+wheel to block page zoom.
+  // Drawing is synchronous inside the handler for zero-latency response.
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -265,7 +269,6 @@ export function TimelineCanvas({
 
     const handleWheel = (e: WheelEvent) => {
       if (interactionDisabled || isDragging.current) return;
-      e.preventDefault();
 
       interactingRef.current = true;
 
@@ -292,14 +295,25 @@ export function TimelineCanvas({
         newCam = zoomAtPoint(cam, x, factor, width);
       }
 
+      // Synchronous draw — zero-latency visual update, no RAF delay
       cameraRef.current = newCam;
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = requestAnimationFrame(() => drawRef.current());
+      drawRef.current();
       syncToReact();
     };
 
-    canvas.addEventListener("wheel", handleWheel, { passive: false });
-    return () => canvas.removeEventListener("wheel", handleWheel);
+    // Prevent browser page zoom on Ctrl+wheel (pinch-to-zoom on macOS).
+    // This is the ONLY reason we need a non-passive listener. It only
+    // calls preventDefault for ctrlKey events to minimize compositor blocking.
+    const preventPageZoom = (e: WheelEvent) => {
+      if (e.ctrlKey) e.preventDefault();
+    };
+
+    canvas.addEventListener("wheel", handleWheel, { passive: true });
+    canvas.addEventListener("wheel", preventPageZoom, { passive: false });
+    return () => {
+      canvas.removeEventListener("wheel", handleWheel);
+      canvas.removeEventListener("wheel", preventPageZoom);
+    };
   }, [interactionDisabled, syncToReact]);
 
   const handlePointerDown = useCallback(
@@ -347,8 +361,7 @@ export function TimelineCanvas({
           const midX = (pts[0].x + pts[1].x) / 2 - left;
           const newCam = zoomAtPoint(cameraRef.current, midX, factor, width);
           cameraRef.current = newCam;
-          cancelAnimationFrame(rafRef.current);
-          rafRef.current = requestAnimationFrame(() => drawRef.current());
+          drawRef.current(); // synchronous draw
           syncToReact();
           lastPinchDist.current = dist;
         }
@@ -364,8 +377,7 @@ export function TimelineCanvas({
         momentumRef.current.push(dx);
         const newCam = cameraPan(cameraRef.current, dx);
         cameraRef.current = newCam;
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = requestAnimationFrame(() => drawRef.current());
+        drawRef.current(); // synchronous draw
         syncToReact();
         return;
       }

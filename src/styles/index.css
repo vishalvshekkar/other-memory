@@ -24,6 +24,13 @@
   --color-cat-cultural: #c47a35;
 }
 
+html, body {
+  /* Prevent rubber-band bounce on macOS — allows the wheel listener to be
+     passive, which lets the browser use its GPU-accelerated scroll path
+     instead of blocking the compositor on every wheel event. */
+  overscroll-behavior: none;
+}
+
 body {
   font-family: "Inter", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;

@@ -179,17 +179,27 @@ export function TimelineCanvas({
   const drawRef = useRef(draw);
   drawRef.current = draw;
 
-  // Trigger redraw on camera or draw-callback changes (programmatic changes)
+  // Trigger redraw on camera or draw-callback changes (programmatic changes).
+  // CRITICAL: the RAF callback must reset rafRef to 0, otherwise the wheel
+  // handler's `if (!rafRef.current)` check sees a stale ID and never schedules.
   useEffect(() => {
-    rafRef.current = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      draw();
+    });
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    };
   }, [draw, camera]);
 
   // Trigger redraw when volatile state changes (hover, selection, filters)
-  // This is a lightweight effect — it only schedules a RAF, doesn't recreate draw
   useEffect(() => {
     cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => drawRef.current());
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      drawRef.current();
+    });
   }, [selectedEventId, hoveredEventId, visibleEventIds, contextualEventIds]);
 
   // ─── Resize Observer + viewport caching ───

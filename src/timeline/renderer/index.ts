@@ -31,7 +31,9 @@ const layers: RenderLayer[] = [
 
 // ─── Frame timing for performance diagnosis ───
 let frameTimeSmoothed = 0;
-const FRAME_TIME_ALPHA = 0.1; // exponential moving average smoothing
+let lastFrameTs = 0;
+let frameDeltaSmoothed = 0;
+const FRAME_TIME_ALPHA = 0.1;
 
 /** Render the full timeline */
 export function renderTimeline(rc: RenderContext): void {
@@ -55,13 +57,28 @@ export function renderTimeline(rc: RenderContext): void {
     ? frameTime
     : frameTimeSmoothed * (1 - FRAME_TIME_ALPHA) + frameTime * FRAME_TIME_ALPHA;
 
+  // Frame-to-frame delta (shows actual FPS)
+  const now = performance.now();
+  if (lastFrameTs > 0) {
+    const delta = now - lastFrameTs;
+    frameDeltaSmoothed = frameDeltaSmoothed === 0
+      ? delta
+      : frameDeltaSmoothed * (1 - FRAME_TIME_ALPHA) + delta * FRAME_TIME_ALPHA;
+  }
+  lastFrameTs = now;
+
   if (import.meta.env.DEV) {
+    const fps = frameDeltaSmoothed > 0 ? Math.round(1000 / frameDeltaSmoothed) : 0;
     ctx.save();
     ctx.font = "10px monospace";
     ctx.textAlign = "right";
     ctx.textBaseline = "top";
+    // Draw time (how long renderTimeline takes)
     ctx.fillStyle = frameTimeSmoothed > 12 ? "rgba(255, 80, 80, 0.8)" : "rgba(100, 255, 100, 0.5)";
-    ctx.fillText(`${frameTimeSmoothed.toFixed(1)}ms`, viewport.width - 8, 8);
+    ctx.fillText(`draw: ${frameTimeSmoothed.toFixed(1)}ms`, viewport.width - 8, 8);
+    // Frame delta (time between frames = actual responsiveness)
+    ctx.fillStyle = frameDeltaSmoothed > 25 ? "rgba(255, 80, 80, 0.8)" : "rgba(100, 255, 100, 0.5)";
+    ctx.fillText(`delta: ${frameDeltaSmoothed.toFixed(0)}ms  ${fps}fps`, viewport.width - 8, 22);
     ctx.restore();
   }
 }

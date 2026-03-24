@@ -29,8 +29,13 @@ const layers: RenderLayer[] = [
   overlayLayer,         // Layer 7: Hover/selection overlay
 ];
 
+// ─── Frame timing for performance diagnosis ───
+let frameTimeSmoothed = 0;
+const FRAME_TIME_ALPHA = 0.1; // exponential moving average smoothing
+
 /** Render the full timeline */
 export function renderTimeline(rc: RenderContext): void {
+  const t0 = performance.now();
   const { ctx, viewport, theme } = rc;
 
   // Clear canvas
@@ -41,6 +46,22 @@ export function renderTimeline(rc: RenderContext): void {
   for (const layer of layers) {
     ctx.save();
     layer.render(rc);
+    ctx.restore();
+  }
+
+  // Frame timing overlay (top-right corner, always visible in dev)
+  const frameTime = performance.now() - t0;
+  frameTimeSmoothed = frameTimeSmoothed === 0
+    ? frameTime
+    : frameTimeSmoothed * (1 - FRAME_TIME_ALPHA) + frameTime * FRAME_TIME_ALPHA;
+
+  if (import.meta.env.DEV) {
+    ctx.save();
+    ctx.font = "10px monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = frameTimeSmoothed > 12 ? "rgba(255, 80, 80, 0.8)" : "rgba(100, 255, 100, 0.5)";
+    ctx.fillText(`${frameTimeSmoothed.toFixed(1)}ms`, viewport.width - 8, 8);
     ctx.restore();
   }
 }

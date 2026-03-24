@@ -49,6 +49,15 @@ interface TimelineCanvasProps {
 
 const EMPTY_SET = new Set<string>();
 
+/** Cap DPR to keep the canvas backing store under a pixel budget.
+ *  Without this, a 5K display @2x = 14.7M pixels = ~60MB/frame to composite. */
+const MAX_CANVAS_PIXELS = 8_000_000; // 8M pixels ≈ 2828×2828
+function cappedDpr(width: number, height: number): number {
+  const natural = window.devicePixelRatio || 1;
+  const maxDpr = Math.sqrt(MAX_CANVAS_PIXELS / (width * height || 1));
+  return Math.min(natural, Math.max(1, maxDpr));
+}
+
 export function TimelineCanvas({
   camera,
   onCameraChange,
@@ -92,7 +101,11 @@ export function TimelineCanvas({
   contextualEventIdsRef.current = contextualEventIds;
 
   // ─── Cached viewport dimensions ───
-  const viewportRef = useRef({ width: 0, height: 0, dpr: window.devicePixelRatio || 1 });
+  // DPR is capped to keep the canvas backing store under a pixel budget.
+  // On very large or high-DPI displays, an uncapped canvas (e.g., 5120×2880 @2x
+  // = 14.7M pixels) forces the GPU to clear and composite ~60MB per frame,
+  // which can cause severe stutter.
+  const viewportRef = useRef({ width: 0, height: 0, dpr: 1 });
   const canvasRectRef = useRef({ left: 0, top: 0 });
 
   // ─── Interaction guard ───
@@ -188,14 +201,14 @@ export function TimelineCanvas({
 
     if (canvas) {
       const rect = canvas.getBoundingClientRect();
-      viewportRef.current = { width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 };
+      viewportRef.current = { width: rect.width, height: rect.height, dpr: cappedDpr(rect.width, rect.height) };
       canvasRectRef.current = { left: rect.left, top: rect.top };
     }
 
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
-        viewportRef.current = { width, height, dpr: window.devicePixelRatio || 1 };
+        viewportRef.current = { width, height, dpr: cappedDpr(width, height) };
         onViewportResize(width, height);
         if (canvas) {
           const rect = canvas.getBoundingClientRect();
@@ -437,6 +450,7 @@ export function TimelineCanvas({
       <canvas
         ref={canvasRef}
         className="absolute inset-0 w-full h-full touch-none"
+        style={{ willChange: "transform" }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

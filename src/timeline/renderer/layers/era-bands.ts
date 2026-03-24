@@ -10,6 +10,11 @@ import type { RenderLayer, RenderContext } from "../types";
 import type { EraEvent } from "@/types";
 import { yearToPixel } from "../../camera";
 
+// Cache for static era computations (eras don't change between frames)
+let cachedEraRows: Map<string, number> | null = null;
+let cachedSortedEras: EraEvent[] = [];
+let cachedEraCount = -1;
+
 const NESTING_OPACITY = [0.03, 0.05, 0.08]; // opacity per nesting level
 const LABEL_MIN_WIDTH_PX = 80; // minimum band width to show a label
 const ROW_HEIGHT = 18; // vertical spacing per label row
@@ -53,12 +58,17 @@ export const eraBandsLayer: RenderLayer = {
     const { ctx, camera, viewport, data, theme } = rc;
     const { width, height } = viewport;
 
-    const eraRows = assignEraRows(data.eras);
+    // Cache era row assignments and sorted order — eras are static data
+    if (!cachedEraRows || cachedEraCount !== data.eras.length) {
+      cachedEraRows = assignEraRows(data.eras);
+      cachedSortedEras = [...data.eras].sort(
+        (a, b) => a.nesting_level - b.nesting_level,
+      );
+      cachedEraCount = data.eras.length;
+    }
 
-    // Sort eras by nesting level so parents draw first (behind children)
-    const sortedEras = [...data.eras].sort(
-      (a, b) => a.nesting_level - b.nesting_level,
-    );
+    const eraRows = cachedEraRows;
+    const sortedEras = cachedSortedEras;
 
     for (const era of sortedEras) {
       const x1 = yearToPixel(era.date_start, camera, width);

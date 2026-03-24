@@ -9,6 +9,7 @@ import { SearchOverlay } from "@/components/SearchOverlay";
 import { ShortcutOverlay } from "@/components/ShortcutOverlay";
 import { HelpGuide } from "@/components/HelpGuide";
 import { MediaDetailPanel } from "@/components/MediaDetailPanel";
+import { CeTooltip } from "@/components/CeTooltip";
 import { useCamera } from "@/hooks/useCamera";
 import { useFilters } from "@/hooks/useFilters";
 import { handleKeyDown } from "@/timeline/interaction/keyboard";
@@ -345,8 +346,15 @@ function TimelineApp() {
         </span>
       </footer>
 
-      {/* Tooltip */}
-      <Tooltip event={hoveredEvent} position={hoverPosition} />
+      {/* Tooltip — CE labels get their own informational tooltip */}
+      {hoveredEventId?.startsWith("ce:") ? (
+        <CeTooltip
+          system={hoveredEventId === "ce:expanded" ? "expanded" : "encyclopedia"}
+          position={hoverPosition}
+        />
+      ) : (
+        <Tooltip event={hoveredEvent} position={hoverPosition} />
+      )}
 
       {/* Detail Panel — events */}
       {selectedEvent && !selectedMedia && (

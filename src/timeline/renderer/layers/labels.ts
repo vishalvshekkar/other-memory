@@ -64,16 +64,27 @@ export const labelsLayer: RenderLayer = {
       const labelWidth = metrics.width;
       const labelHeight = LABEL_LINE_HEIGHT;
 
-      // Position label centered below the marker (follows stacked marker Y)
+      // Position label centered below the marker (follows stacked marker Y).
+      // Gap scales with marker size: milestones (sig 4-5) are larger diamonds,
+      // regular points (sig 1-3) are smaller circles.
       const markerY = pointYPositions.get(event.id) ?? 250;
       const labelX = x - labelWidth / 2;
-      const labelY = markerY + 20 + (event.significance >= 4 ? 0 : LABEL_LINE_HEIGHT);
+      const markerGap = event.significance >= 4
+        ? 18   // milestone diamond bottom (~14px) + 4px padding
+        : 10;  // point circle bottom (~3-6px) + 4px padding
+      const labelY = markerY + markerGap;
+
+      // Include date subtitle in collision box if it will be rendered
+      const hasDateSubtitle = event.significance >= 4 && camera.pixels_per_year > 0.3;
+      const totalHeight = hasDateSubtitle
+        ? labelHeight + LABEL_LINE_HEIGHT + 4  // title + date subtitle
+        : labelHeight + 4;
 
       const box: LabelBox = {
         x: labelX - LABEL_PADDING / 2,
         y: labelY - 2,
         width: labelWidth + LABEL_PADDING,
-        height: labelHeight + 4,
+        height: totalHeight,
       };
 
       // Check collision with already placed labels

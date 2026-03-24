@@ -17,6 +17,7 @@ import { MomentumTracker } from "@/timeline/animation";
 import { spanHitBoxes } from "@/timeline/renderer/layers/span-bars";
 import { pointHitBoxes } from "@/timeline/renderer/layers/point-markers";
 import { mediaHitBoxes } from "@/timeline/renderer/layers/media-bands";
+import { ceHitBoxes } from "@/timeline/renderer/layers/time-axis";
 import type { HitBox } from "@/timeline/renderer/types";
 
 interface TimelineCanvasProps {
@@ -64,9 +65,37 @@ export function TimelineCanvas({
   const momentumRef = useRef(new MomentumTracker());
   const cancelMomentumRef = useRef<(() => void) | null>(null);
   const cameraRef = useRef(camera);
-  cameraRef.current = camera;
   const onCameraChangeRef = useRef(onCameraChange);
   onCameraChangeRef.current = onCameraChange;
+
+  // ─── Cached viewport dimensions ───
+  // Avoids calling getBoundingClientRect() (forces layout reflow) every frame.
+  // Updated only from ResizeObserver and initial mount.
+  const viewportRef = useRef({ width: 0, height: 0, dpr: window.devicePixelRatio || 1 });
+  const canvasRectRef = useRef({ left: 0, top: 0 });
+
+  // ─── Interaction guard ───
+  // When true, fast-path handlers own cameraRef — React renders must not
+  // overwrite it with stale state from the throttled sync echo.
+  const interactingRef = useRef(false);
+
+  // Only sync camera from React props when NOT in a fast-path interaction.
+  if (!interactingRef.current) {
+    cameraRef.current = camera;
+  }
+
+  // ─── Debounced React state sync ───
+  // Canvas redraws happen immediately via RAF; React state updates are
+  // debounced so the footer/URL/controls sync after interaction settles.
+  const syncTimerRef = useRef<number>(0);
+  const syncToReact = useCallback(() => {
+    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = 0;
+      interactingRef.current = false;
+      onCameraChangeRef.current(cameraRef.current);
+    }, 80);
+  }, []);
 
   // ─── Pinch-to-zoom state ───
   const activePointers = useRef(new Map<number, { x: number; y: number }>());
@@ -81,15 +110,19 @@ export function TimelineCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    const width = rect.width;
-    const height = rect.height;
+    // Use cached viewport dimensions — no DOM reads in the hot render path
+    const { width, height, dpr } = viewportRef.current;
+    if (width === 0 || height === 0) return;
 
-    // Set canvas backing store size for crisp rendering
-    if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+    // Set canvas backing store size for crisp rendering.
+    // Round to integers — canvas.width truncates floats, so without rounding
+    // the comparison would fail every frame when width*dpr is fractional,
+    // causing the canvas to be cleared and the context reset 60+ times/sec.
+    const canvasW = Math.round(width * dpr);
+    const canvasH = Math.round(height * dpr);
+    if (canvas.width !== canvasW || canvas.height !== canvasH) {
+      canvas.width = canvasW;
+      canvas.height = canvasH;
       ctx.scale(dpr, dpr);
     }
 
@@ -112,9 +145,10 @@ export function TimelineCanvas({
       ceAnchorEncyclopedia,
       showMediaBands,
       mediaEntries: data.media,
-      bottomAreaHeight: 30
-        + (showCEAxis ? 32 : 0)
-        + (showMediaBands ? 10 + data.media.length * 16 + 22 : 0),
+      // Only axis + CE rows reserve bottom space. Media bands position
+      // themselves above the axis independently — including media here
+      // would push the axis up and create dead space below.
+      bottomAreaHeight: 30 + (showCEAxis ? 32 : 0),
     };
 
     renderTimeline(rc);
@@ -128,16 +162,33 @@ export function TimelineCanvas({
     return () => cancelAnimationFrame(rafRef.current);
   }, [draw, camera]);
 
-  // ─── Resize Observer ───
+  // ─── Resize Observer + viewport caching ───
 
   useEffect(() => {
     const container = containerRef.current;
+    const canvas = canvasRef.current;
     if (!container) return;
+
+    // Read initial dimensions
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect();
+      viewportRef.current = { width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 };
+      canvasRectRef.current = { left: rect.left, top: rect.top };
+    }
 
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
+        viewportRef.current = { width, height, dpr: window.devicePixelRatio || 1 };
         onViewportResize(width, height);
+        // Update canvas position for coordinate mapping
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          canvasRectRef.current = { left: rect.left, top: rect.top };
+        }
+        // Schedule a redraw with new dimensions
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = requestAnimationFrame(() => drawRef.current());
       }
     });
 
@@ -145,12 +196,18 @@ export function TimelineCanvas({
     return () => observer.disconnect();
   }, [onViewportResize]);
 
+  // Cleanup debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    };
+  }, []);
+
   // ─── Hit Testing ───
 
   const hitTest = useCallback(
     (x: number, y: number): string | null => {
-      // Check point/milestone hit boxes first (on top)
-      const allHitBoxes: HitBox[] = [...mediaHitBoxes, ...pointHitBoxes, ...spanHitBoxes];
+      const allHitBoxes: HitBox[] = [...mediaHitBoxes, ...pointHitBoxes, ...spanHitBoxes, ...ceHitBoxes];
       for (const box of allHitBoxes) {
         if (
           x >= box.x &&
@@ -169,9 +226,8 @@ export function TimelineCanvas({
   // ─── Mouse Interaction ───
 
   const getCanvasCoords = useCallback((e: React.MouseEvent) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const { left, top } = canvasRectRef.current;
+    return { x: e.clientX - left, y: e.clientY - top };
   }, []);
 
   // ─── Wheel → Zoom/Pan (native listener for reliable preventDefault) ───
@@ -184,10 +240,12 @@ export function TimelineCanvas({
       if (interactionDisabled || isDragging.current) return;
       e.preventDefault();
 
-      const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
+      interactingRef.current = true;
+
+      // Use cached rect — no getBoundingClientRect() per wheel event
+      const x = e.clientX - canvasRectRef.current.left;
+      const { width } = viewportRef.current;
       const cam = cameraRef.current;
-      const setCam = onCameraChangeRef.current;
 
       // Normalize delta for deltaMode (Firefox uses line-based scrolling)
       let deltaY = e.deltaY;
@@ -195,54 +253,50 @@ export function TimelineCanvas({
       if (e.deltaMode === 1) { deltaY *= 30; deltaX *= 30; }
       if (e.deltaMode === 2) { deltaY *= 800; deltaX *= 800; }
 
+      let newCam: typeof cam;
+
       // Pinch-to-zoom gesture (macOS trackpad reports ctrlKey for pinch)
       if (e.ctrlKey) {
         const factor = Math.pow(2, -deltaY * 0.01);
-        setCam(zoomAtPoint(cam, x, factor, rect.width));
-        return;
+        newCam = zoomAtPoint(cam, x, factor, width);
+      } else if (e.shiftKey) {
+        newCam = cameraPan(cam, -deltaY);
+      } else if (Math.abs(deltaX) > Math.abs(deltaY)) {
+        newCam = cameraPan(cam, -deltaX);
+      } else {
+        const factor = Math.pow(2, -deltaY * 0.002);
+        newCam = zoomAtPoint(cam, x, factor, width);
       }
 
-      // Shift + scroll → horizontal pan (Windows/Linux; macOS converts automatically)
-      if (e.shiftKey) {
-        setCam(cameraPan(cam, -deltaY));
-        return;
-      }
-
-      // Dominant horizontal scroll (trackpad two-finger swipe) → pan
-      if (Math.abs(deltaX) > Math.abs(deltaY)) {
-        setCam(cameraPan(cam, -deltaX));
-        return;
-      }
-
-      // Vertical scroll → zoom (proportional to delta for smooth trackpad & mouse)
-      const factor = Math.pow(2, -deltaY * 0.002);
-      setCam(zoomAtPoint(cam, x, factor, rect.width));
+      // Fast-path: update ref + schedule RAF directly, debounce React sync
+      cameraRef.current = newCam;
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(() => drawRef.current());
+      syncToReact();
     };
 
     canvas.addEventListener("wheel", handleWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", handleWheel);
-  }, [interactionDisabled]);
+  }, [interactionDisabled, syncToReact]);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (interactionDisabled) return;
 
-      // Cancel any active momentum
       cancelMomentumRef.current?.();
       cancelMomentumRef.current = null;
       momentumRef.current.cancel();
 
-      // Track this pointer
+      interactingRef.current = true;
+
       activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
 
       if (activePointers.current.size === 1) {
-        // Single pointer — start drag
         isDragging.current = true;
         hasDragged.current = false;
         dragStart.current = { x: e.clientX, y: e.clientY };
       } else if (activePointers.current.size >= 2) {
-        // Second pointer — switch to pinch mode, cancel drag
         isDragging.current = false;
         const pts = [...activePointers.current.values()];
         lastPinchDist.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -255,7 +309,6 @@ export function TimelineCanvas({
     (e: React.PointerEvent) => {
       if (interactionDisabled) return;
 
-      // Update tracked pointer position
       if (activePointers.current.has(e.pointerId)) {
         activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
@@ -267,15 +320,14 @@ export function TimelineCanvas({
         const factor = dist / lastPinchDist.current;
 
         if (factor !== 1) {
-          const rect = canvasRef.current?.getBoundingClientRect();
-          if (rect) {
-            const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
-            const newCam = zoomAtPoint(cameraRef.current, midX, factor, rect.width);
-            cameraRef.current = newCam;
-            cancelAnimationFrame(rafRef.current);
-            rafRef.current = requestAnimationFrame(() => drawRef.current());
-            onCameraChangeRef.current(newCam);
-          }
+          const { left } = canvasRectRef.current;
+          const { width } = viewportRef.current;
+          const midX = (pts[0].x + pts[1].x) / 2 - left;
+          const newCam = zoomAtPoint(cameraRef.current, midX, factor, width);
+          cameraRef.current = newCam;
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = requestAnimationFrame(() => drawRef.current());
+          syncToReact();
           lastPinchDist.current = dist;
         }
         return;
@@ -293,7 +345,7 @@ export function TimelineCanvas({
         cameraRef.current = newCam;
         cancelAnimationFrame(rafRef.current);
         rafRef.current = requestAnimationFrame(() => drawRef.current());
-        onCameraChangeRef.current(newCam);
+        syncToReact();
         return;
       }
 
@@ -306,42 +358,47 @@ export function TimelineCanvas({
         onHoverPosition(null);
       }
     },
-    [hitTest, onHoverEvent, onHoverPosition, getCanvasCoords, interactionDisabled],
+    [hitTest, onHoverEvent, onHoverPosition, getCanvasCoords, interactionDisabled, syncToReact],
   );
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent) => {
       activePointers.current.delete(e.pointerId);
 
-      // If we still have pointers, recalculate pinch baseline
       if (activePointers.current.size >= 2) {
         const pts = [...activePointers.current.values()];
         lastPinchDist.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         return;
       }
 
-      // Reset pinch state when fewer than 2 pointers
       if (activePointers.current.size < 2) {
         lastPinchDist.current = null;
       }
 
-      // Last pointer lifted — was a pinch gesture, skip click/momentum
       if (activePointers.current.size === 0 && !isDragging.current && hasDragged.current) {
         return;
       }
 
       isDragging.current = false;
 
-      // If it was a click (not a drag), do hit test for selection
+      // Flush final camera state to React immediately (bypass debounce)
+      if (syncTimerRef.current) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = 0;
+      }
+      interactingRef.current = false;
+      onCameraChangeRef.current(cameraRef.current);
+
       if (!hasDragged.current) {
         const { x, y } = getCanvasCoords(e as unknown as React.MouseEvent);
         const eventId = hitTest(x, y);
         onSelectEvent(eventId);
       } else {
-        // Start momentum panning
         cancelMomentumRef.current = momentumRef.current.startMomentum(
           (deltaPixels) => {
-            onCameraChangeRef.current(cameraPan(cameraRef.current, deltaPixels));
+            const newCam = cameraPan(cameraRef.current, deltaPixels);
+            cameraRef.current = newCam;
+            onCameraChangeRef.current(newCam);
           },
         );
       }
@@ -356,6 +413,7 @@ export function TimelineCanvas({
     }
     if (activePointers.current.size === 0) {
       isDragging.current = false;
+      interactingRef.current = false;
     }
   }, []);
 

@@ -21,7 +21,7 @@ export let spanHitBoxes: HitBox[] = [];
 
 const BAR_HEIGHT = 20;
 const BAR_GAP = 4;
-const BAR_Y_OFFSET = 100; // vertical offset from top (below era labels)
+// BAR_Y_OFFSET computed dynamically in render() to adapt to content area
 const BAR_RADIUS = 3;
 const MIN_VISUAL_SPAN_PX = 40; // show long spans regardless of significance if this wide
 
@@ -33,6 +33,8 @@ export const spanBarsLayer: RenderLayer = {
     const { width } = viewport;
     const hitBoxes: HitBox[] = [];
     const hasFilters = visibleEventIds.size > 0;
+
+    const BAR_Y_OFFSET = 100;
 
     // Filter to visible span events — significance threshold OR visually substantial
     const spans = data.events.filter(

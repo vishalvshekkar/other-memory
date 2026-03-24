@@ -8,7 +8,6 @@
 import type { RenderLayer, RenderContext } from "../types";
 import { yearToPixel } from "../../camera";
 
-const ARC_Y = 230; // slightly above point markers
 const ARC_CURVE_HEIGHT = 40;
 
 export const arcLinesLayer: RenderLayer = {
@@ -17,6 +16,8 @@ export const arcLinesLayer: RenderLayer = {
   render(rc: RenderContext) {
     const { ctx, camera, viewport, data, theme } = rc;
     const { width } = viewport;
+
+    const ARC_Y = 230;
 
     for (const arc of data.arcs) {
       if (!arc.arc_events || arc.arc_events.length < 2) continue;

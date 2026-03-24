@@ -15,10 +15,23 @@ export let pointHitBoxes: HitBox[] = [];
 /** Exported Y positions per event so the labels layer can align */
 export let pointYPositions: Map<string, number> = new Map();
 
-/** Vertical center line for point events */
-const POINT_Y_CENTER = 250;
 const MIN_SPACING = 24; // minimum horizontal px before markers stack
-const LANE_OFFSET = 26; // vertical px between stacked lanes
+
+// Dynamic lane offset: compact when labels hidden, spread when visible
+const LANE_OFFSET_COMPACT = 26;      // used at zoom tiers 1-2 (no labels)
+const LANE_OFFSET_WITH_LABELS = 68;  // used at zoom tier 3+ (labels + date subtitles visible)
+
+/** Smoothly interpolate lane offset across the tier 2→3 boundary (ppy 0.3–0.7) */
+function getLaneOffset(ppy: number): number {
+  const TRANSITION_START = 0.3;
+  const TRANSITION_END = 0.7;
+
+  if (ppy <= TRANSITION_START) return LANE_OFFSET_COMPACT;
+  if (ppy >= TRANSITION_END) return LANE_OFFSET_WITH_LABELS;
+
+  const t = (ppy - TRANSITION_START) / (TRANSITION_END - TRANSITION_START);
+  return LANE_OFFSET_COMPACT + t * (LANE_OFFSET_WITH_LABELS - LANE_OFFSET_COMPACT);
+}
 
 /** Size range based on significance */
 const SIG_RADIUS: Record<number, number> = {
@@ -35,6 +48,8 @@ export const pointMarkersLayer: RenderLayer = {
   render(rc: RenderContext) {
     const { ctx, camera, viewport, data, theme, visibleEventIds, contextualEventIds, selectedEventId, hoveredEventId } = rc;
     const { width } = viewport;
+
+    const POINT_Y_CENTER = 250;
     const hitBoxes: HitBox[] = [];
     const yPositions = new Map<string, number>();
     const hasFilters = visibleEventIds.size > 0;
@@ -77,7 +92,8 @@ export const pointMarkersLayer: RenderLayer = {
       const alpha = isContextual ? 0.3 : 1.0;
       const color = event.color ?? theme.categories[event.category] ?? theme.accentSpice;
 
-      const y = POINT_Y_CENTER + lane * LANE_OFFSET;
+      const laneOffset = getLaneOffset(camera.pixels_per_year);
+      const y = POINT_Y_CENTER + lane * laneOffset;
       yPositions.set(event.id, y);
 
       if (event.type === "milestone") {

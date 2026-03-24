@@ -8,8 +8,11 @@
  * Each row gets its own "Today" marker showing where the current year falls.
  */
 
-import type { RenderLayer, RenderContext } from "../types";
+import type { RenderLayer, RenderContext, HitBox } from "../types";
 import { yearToPixel, getVisibleRange } from "../../camera";
+
+/** Exported hit boxes for CE label hover detection */
+export let ceHitBoxes: HitBox[] = [];
 
 // Colors
 const EXPANDED_COLOR = "rgba(26, 107, 138, 0.6)";     // water blue
@@ -80,7 +83,10 @@ export const timeAxisLayer: RenderLayer = {
       ctx.fillText(formatAG(year), x, axisY + 8);
     }
 
-    if (!showCEAxis) return;
+    if (!showCEAxis) {
+      ceHitBoxes = [];
+      return;
+    }
 
     // ─── CE Row 1: Expanded Dune (blue) ───
 
@@ -93,6 +99,13 @@ export const timeAxisLayer: RenderLayer = {
     const ce2Y = ce1Y + 16;
     drawCERow(ctx, camera, width, ce2Y, ceAnchorEncyclopedia, firstTick, interval, range.end,
       ENCYCLOPEDIA_DIM, ENCYCLOPEDIA_COLOR, "Encyclopedia");
+
+    // ─── Hit boxes for CE labels (hover tooltips) ───
+
+    ceHitBoxes = [
+      { eventId: "ce:expanded", x: 0, y: ce1Y - 6, width: 65, height: 14 },
+      { eventId: "ce:encyclopedia", x: 0, y: ce2Y - 6, width: 85, height: 14 },
+    ];
 
     // ─── "Today" markers for both systems ───
 

@@ -38,7 +38,7 @@
   description: "The second film in Denis Villeneuve's adaptation, covering Paul's rise among the Fremen and the fall of the Harkonnens, through to the Battle of Arrakeen."
 
 - id: dune-villeneuve-2026
-  title: "Dune: Part Three (Messiah)"
+  title: "Dune: Part Three"
   type: film
   release_year: 2026
   director: "Denis Villeneuve"
@@ -46,7 +46,7 @@
   timeline_end: 10210
   adapts: "Dune Messiah (1969)"
   color: "#e4a44d"
-  description: "The anticipated conclusion to Denis Villeneuve's trilogy, adapting Dune Messiah. Expected to cover Paul's reign as Emperor through his walk into the desert."
+  description: "The conclusion of Denis Villeneuve's trilogy, adapting Dune Messiah. The main story is set nineteen years after the events of Dune: Part Two (around 10,210 AG) and follows the conspiracy against Emperor Paul Atreides through to his walk into the desert. Flashbacks cover the years of the holy war in between. The film departs from the novel's chronology: the book is set twelve years after Dune and the twins are born at its end, while in the film Leto II and Ghanima are already children."
 
 # --- TV Miniseries ---
 

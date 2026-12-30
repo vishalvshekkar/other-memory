@@ -53,28 +53,20 @@
     - book_id: dune-1965
       notes: "Sardaukar origin referenced"
 
-- id: arrakis-spice-discovery
-  type: milestone
-  title: "Discovery of Melange on Arrakis"
-  subtitle: "The spice that controls the universe"
-  description: "Melange spice is discovered on the desert planet Arrakis, eventually becoming the most valuable substance in the universe due to its geriatric and prescient properties."
-  date_start: 500
-  date_precision: estimated
-  significance: 5
-  category: ecological
-  tags: ["melange", "arrakis", "spice-discovery", "desert-planet"]
-  factions: ["spacing-guild", "choam"]
-  characters: []
-  books:
-    - book_id: dune-1965
-      notes: "Historical references to spice discovery"
-
 - id: guild-navigators-adopt-spice
   type: point
-  title: "Guild Navigators Become Dependent on Spice"
+  title: "Guild Navigators Depend on Spice"
   subtitle: "Prescience through melange"
-  description: "Spacing Guild Navigators discover that melange consumption grants prescient abilities essential for safe interstellar travel, binding the Guild permanently to Arrakis."
-  date_start: 600
+  description: "By the time the Spacing Guild is established, its Navigators rely on melange for the prescience that makes foldspace travel safe, binding the Guild permanently to Arrakis."
+  detailed: |
+    Norma Cenva was the first to use melange for navigation (88 BG, see
+    "Norma Cenva Becomes First Navigator"). This entry marks the practice
+    as an institution of the Guild.
+
+    Date note: this event was previously placed at 600 AG, which contradicted
+    the 88 BG event above. It is now placed at the Guild's founding. No
+    source gives a year for it, so the date is an estimate.
+  date_start: 0
   date_precision: estimated
   significance: 4
   category: technological

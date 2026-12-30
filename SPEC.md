@@ -541,7 +541,7 @@ As of the initial release, 7 screen adaptations are included:
 - Dune (David Lynch, 1984)
 - Dune: Part One (Denis Villeneuve, 2021)
 - Dune: Part Two (Denis Villeneuve, 2024)
-- Dune: Part Three / Messiah (Denis Villeneuve, 2026)
+- Dune: Part Three (Denis Villeneuve, 2026)
 - Frank Herbert's Dune (Sci Fi Channel miniseries, 2000)
 - Frank Herbert's Children of Dune (Sci Fi Channel miniseries, 2003)
 - Dune: Prophecy (HBO series, 2024--)

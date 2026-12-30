@@ -151,6 +151,42 @@
   books:
     - book_id: butlerian-jihad-2002
 
+- id: arrakis-spice-discovery
+  type: milestone
+  title: "Offworlders Discover Melange on Arrakis"
+  subtitle: "The spice that controls the universe"
+  description: "The Tlulaxa flesh merchant Tuk Keedair encounters the spice melange among the Zensunni of Arrakis and realizes its commercial value. With Aurelius Venport he founds VenKee Enterprises and begins selling spice across the League of Nobles."
+  detailed: |
+    The Zensunni of Arrakis already gathered and used melange. What happened
+    in 202 BG is that the wider galaxy learned of it. Tuk Keedair brought
+    the spice to his colleague Aurelius Venport, and their company VenKee
+    Enterprises introduced it to the League Worlds. VenKee's profits later
+    funded Norma Cenva's space-folding work, which is why melange had to be
+    known well before the Spacing Guild was founded (0 AG).
+
+    Date note: this event was previously placed at 500 AG, which was an
+    error. It contradicted our own entries for the Omnius Scourge (108 BG)
+    and Norma Cenva as first Navigator (88 BG), both of which involve
+    melange. Corrected after a reader report in GitHub Discussion #1.
+
+    Other canons differ. The Dune Encyclopedia credits the discovery to the
+    Imperial chemist Yanshuph Ashkoko during the reign of Shakkad the Wise,
+    long before the Butlerian Jihad. Frank Herbert's original novels give no
+    date.
+
+    Source: Dune: The Butlerian Jihad (2002)
+    Reference: https://dune.fandom.com/wiki/202_BG
+  date_start: -202
+  date_precision: exact
+  significance: 5
+  category: ecological
+  tags: ["melange", "arrakis", "spice-discovery", "desert-planet", "venkee"]
+  factions: ["fremen"]
+  characters: ["tuk-keedair", "aurelius-venport"]
+  books:
+    - book_id: butlerian-jihad-2002
+      notes: "Keedair and Venport begin the offworld spice trade"
+
 - id: norma-cenva-spacefolding
   type: point
   title: "Norma Cenva Invents Spacefolding Theory"
